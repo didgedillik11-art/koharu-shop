@@ -1,0 +1,820 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>こはるのおみせやさんレジ v7</title>
+    <!-- Tailwind CSS (デザイン用) -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* スマホでボタンを連打した時のズーム防止 */
+        body {
+            touch-action: manipulation;
+            font-family: 'Hiragino Maru Gothic ProN', 'Rounded Mplus 1c', sans-serif;
+            background-color: #fff1f2; /* 薄いピンク */
+            overflow: hidden; /* 1画面に収めるためにスクロール禁止 */
+            transition: background-color 0.3s;
+        }
+        
+        /* 押した感じのアニメーション */
+        .btn-press:active {
+            transform: scale(0.95);
+            transition: transform 0.1s;
+        }
+
+        /* レシート風の表示エリア */
+        .receipt-bg {
+            background-image: radial-gradient(#e5e7eb 1px, transparent 1px);
+            background-size: 10px 10px;
+        }
+
+        /* アニメーション：合計が出るとき */
+        @keyframes pop {
+            0% { transform: scale(0.8); opacity: 0; }
+            100% { transform: scale(1); opacity: 1; }
+        }
+        .modal-pop {
+            animation: pop 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+        }
+
+        /* ポイントGETアニメーション */
+        @keyframes point-up {
+            0% { transform: translate(-50%, 0) scale(0.5); opacity: 0; }
+            50% { transform: translate(-50%, -50px) scale(1.2); opacity: 1; }
+            100% { transform: translate(-50%, -80px) scale(1); opacity: 0; }
+        }
+        .point-anim {
+            animation: point-up 1s ease-out forwards;
+        }
+
+        /* スキャン時のフラッシュ演出 */
+        @keyframes flash {
+            0% { background-color: rgba(255, 255, 255, 0); }
+            50% { background-color: rgba(255, 255, 255, 0.8); }
+            100% { background-color: rgba(255, 255, 255, 0); }
+        }
+        .scan-flash {
+            animation: flash 0.2s ease-out;
+        }
+
+        /* スクロールバーを隠す（見た目スッキリ用） */
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+    </style>
+</head>
+<body id="main-body" class="h-screen w-screen flex flex-col items-center justify-between py-2 select-none overflow-hidden relative">
+
+    <!-- BGMボタン (右上) -->
+    <button onclick="toggleBGM()" id="bgm-btn" class="absolute top-2 right-2 z-10 bg-white/80 p-2 rounded-full shadow-md text-xl border-2 border-gray-200">
+        🎵
+    </button>
+
+    <!-- 1. 合計金額表示エリア (レジの画面) -->
+    <div class="w-11/12 bg-gray-800 rounded-2xl p-3 shadow-lg border-4 border-gray-600 relative shrink-0 mt-8">
+        <div class="flex justify-between text-green-400 font-mono text-lg mb-1">
+            <span>TOTAL</span>
+            <span id="item-count-display">0 こ</span>
+        </div>
+        <div class="text-right text-white font-mono text-5xl font-bold tracking-wider overflow-hidden">
+            ¥<span id="total-display">0</span>
+        </div>
+        <!-- 商品ポップアップ -->
+        <div id="last-item" class="absolute top-2 left-1/2 transform -translate-x-1/2 text-7xl opacity-0 transition-opacity duration-300 pointer-events-none">
+            🍎
+        </div>
+        <!-- ポイントGETポップアップ -->
+        <div id="point-popup" class="absolute top-1/2 left-1/2 text-yellow-400 text-4xl font-bold opacity-0 pointer-events-none whitespace-nowrap shadow-black drop-shadow-md">
+            ポイントGET!
+        </div>
+    </div>
+
+    <!-- 2. 商品履歴 (タップで削除可能に) -->
+    <div class="w-11/12 h-20 my-2 bg-white receipt-bg rounded-lg shadow-inner border border-gray-200 overflow-y-auto p-2 relative shrink-0">
+        <div id="history-list" class="flex flex-col-reverse w-full text-base text-gray-600 font-bold space-y-1 space-y-reverse">
+            <!-- ここに履歴が追加される -->
+            <div class="text-center text-gray-400 mt-4 text-xs">いらっしゃいませ！<br>ボタンをおしてね</div>
+        </div>
+    </div>
+
+    <!-- 機能ボタンエリア -->
+    <div class="w-11/12 mb-2 shrink-0 grid grid-cols-3 gap-2">
+        <button onclick="scanRandomItem()" class="btn-press bg-indigo-500 border-b-4 border-indigo-700 text-white rounded-xl py-2 shadow-md flex flex-col items-center justify-center">
+            <span class="text-xl">🔫</span>
+            <span class="font-bold text-xs mt-1">スキャン</span>
+        </button>
+        <button onclick="addPoint()" class="btn-press bg-yellow-400 border-b-4 border-yellow-600 text-yellow-900 rounded-xl py-2 shadow-md flex flex-col items-center justify-center">
+            <span class="text-xl">💳</span>
+            <span class="font-bold text-xs mt-1">ポイント</span>
+        </button>
+        <button onclick="callStaff()" class="btn-press bg-rose-400 border-b-4 border-rose-600 text-white rounded-xl py-2 shadow-md flex flex-col items-center justify-center">
+            <span class="text-xl">🔔</span>
+            <span class="font-bold text-xs mt-1">よびだし</span>
+        </button>
+    </div>
+
+    <!-- 3. 商品ボタンエリア (4列) -->
+    <div class="w-11/12 flex-1 grid grid-cols-4 gap-2 mb-2 overflow-y-auto no-scrollbar content-start min-h-0">
+        <!-- 商品ボタン群 -->
+        <button onclick="addItem('🛍️', 5, 'レジぶくろ')" class="btn-press bg-gray-100 border-b-4 border-gray-300 rounded-xl aspect-square flex flex-col items-center justify-center shadow-sm h-full max-h-40">
+            <span class="text-4xl mb-1">🛍️</span>
+            <span class="text-xs font-bold text-gray-600">5えん</span>
+        </button>
+
+        <button onclick="addItem('🍟', 150, 'ポテト')" class="btn-press bg-red-50 border-b-4 border-red-200 rounded-xl aspect-square flex flex-col items-center justify-center shadow-sm h-full max-h-40">
+            <span class="text-4xl mb-1">🍟</span>
+            <span class="text-xs font-bold text-red-800">150えん</span>
+        </button>
+
+        <button onclick="addItem('🍎', 100, 'りんご')" class="btn-press bg-red-100 border-b-4 border-red-300 rounded-xl aspect-square flex flex-col items-center justify-center shadow-sm h-full max-h-40">
+            <span class="text-4xl mb-1">🍎</span>
+            <span class="text-xs font-bold text-red-800">100えん</span>
+        </button>
+
+        <button onclick="addItem('🍌', 100, 'バナナ')" class="btn-press bg-yellow-100 border-b-4 border-yellow-300 rounded-xl aspect-square flex flex-col items-center justify-center shadow-sm h-full max-h-40">
+            <span class="text-4xl mb-1">🍌</span>
+            <span class="text-xs font-bold text-yellow-800">100えん</span>
+        </button>
+
+        <button onclick="addItem('🍣', 100, 'おすし')" class="btn-press bg-white border-b-4 border-red-200 rounded-xl aspect-square flex flex-col items-center justify-center shadow-sm h-full max-h-40">
+            <span class="text-4xl mb-1">🍣</span>
+            <span class="text-xs font-bold text-red-600">100えん</span>
+        </button>
+
+        <button onclick="addItem('🥦', 50, 'ブロッコリー')" class="btn-press bg-green-100 border-b-4 border-green-300 rounded-xl aspect-square flex flex-col items-center justify-center shadow-sm h-full max-h-40">
+            <span class="text-4xl mb-1">🥦</span>
+            <span class="text-xs font-bold text-green-800">50えん</span>
+        </button>
+
+        <button onclick="addItem('🍩', 150, 'ドーナツ')" class="btn-press bg-amber-100 border-b-4 border-amber-300 rounded-xl aspect-square flex flex-col items-center justify-center shadow-sm h-full max-h-40">
+            <span class="text-4xl mb-1">🍩</span>
+            <span class="text-xs font-bold text-amber-800">150えん</span>
+        </button>
+
+        <button onclick="addItem('🍬', 30, 'アメちゃん')" class="btn-press bg-pink-50 border-b-4 border-pink-200 rounded-xl aspect-square flex flex-col items-center justify-center shadow-sm h-full max-h-40">
+            <span class="text-4xl mb-1">🍬</span>
+            <span class="text-xs font-bold text-pink-600">30えん</span>
+        </button>
+
+        <button onclick="addItem('🍦', 200, 'アイス')" class="btn-press bg-pink-100 border-b-4 border-pink-300 rounded-xl aspect-square flex flex-col items-center justify-center shadow-sm h-full max-h-40">
+            <span class="text-4xl mb-1">🍦</span>
+            <span class="text-xs font-bold text-pink-800">200えん</span>
+        </button>
+
+        <button onclick="addItem('🍙', 100, 'おにぎり')" class="btn-press bg-slate-100 border-b-4 border-slate-300 rounded-xl aspect-square flex flex-col items-center justify-center shadow-sm h-full max-h-40">
+            <span class="text-4xl mb-1">🍙</span>
+            <span class="text-xs font-bold text-slate-800">100えん</span>
+        </button>
+        
+        <button onclick="addItem('🍕', 500, 'ピザ')" class="btn-press bg-orange-100 border-b-4 border-orange-300 rounded-xl aspect-square flex flex-col items-center justify-center shadow-sm h-full max-h-40">
+            <span class="text-4xl mb-1">🍕</span>
+            <span class="text-xs font-bold text-orange-800">500えん</span>
+        </button>
+
+        <button onclick="addItem('🍰', 300, 'ケーキ')" class="btn-press bg-orange-50 border-b-4 border-orange-200 rounded-xl aspect-square flex flex-col items-center justify-center shadow-sm h-full max-h-40">
+            <span class="text-4xl mb-1">🍰</span>
+            <span class="text-xs font-bold text-orange-800">300えん</span>
+        </button>
+        
+        <button onclick="addItem('🍔', 400, 'ハンバーガー')" class="btn-press bg-amber-100 border-b-4 border-amber-300 rounded-xl aspect-square flex flex-col items-center justify-center shadow-sm h-full max-h-40">
+            <span class="text-4xl mb-1">🍔</span>
+            <span class="text-xs font-bold text-amber-800">400えん</span>
+        </button>
+        
+        <button onclick="addItem('🥤', 150, 'ジュース')" class="btn-press bg-blue-100 border-b-4 border-blue-300 rounded-xl aspect-square flex flex-col items-center justify-center shadow-sm h-full max-h-40">
+            <span class="text-4xl mb-1">🥤</span>
+            <span class="text-xs font-bold text-blue-800">150えん</span>
+        </button>
+
+        <button onclick="addItem('🍇', 200, 'ぶどう')" class="btn-press bg-purple-100 border-b-4 border-purple-300 rounded-xl aspect-square flex flex-col items-center justify-center shadow-sm h-full max-h-40">
+            <span class="text-4xl mb-1">🍇</span>
+            <span class="text-xs font-bold text-purple-800">200えん</span>
+        </button>
+
+        <button onclick="addItem('🍓', 300, 'いちご')" class="btn-press bg-rose-100 border-b-4 border-rose-300 rounded-xl aspect-square flex flex-col items-center justify-center shadow-sm h-full max-h-40">
+            <span class="text-4xl mb-1">🍓</span>
+            <span class="text-xs font-bold text-rose-800">300えん</span>
+        </button>
+
+        <button onclick="addItem('🍮', 120, 'プリン')" class="btn-press bg-yellow-50 border-b-4 border-yellow-200 rounded-xl aspect-square flex flex-col items-center justify-center shadow-sm h-full max-h-40">
+            <span class="text-4xl mb-1">🍮</span>
+            <span class="text-xs font-bold text-yellow-800">120えん</span>
+        </button>
+
+        <button onclick="addItem('🌭', 250, 'ホットドッグ')" class="btn-press bg-orange-100 border-b-4 border-orange-300 rounded-xl aspect-square flex flex-col items-center justify-center shadow-sm h-full max-h-40">
+            <span class="text-4xl mb-1">🌭</span>
+            <span class="text-xs font-bold text-orange-800">250えん</span>
+        </button>
+
+        <button onclick="addItem('🥕', 50, 'にんじん')" class="btn-press bg-orange-50 border-b-4 border-orange-200 rounded-xl aspect-square flex flex-col items-center justify-center shadow-sm h-full max-h-40">
+            <span class="text-4xl mb-1">🥕</span>
+            <span class="text-xs font-bold text-orange-800">50えん</span>
+        </button>
+
+        <button onclick="addItem('🍫', 100, 'チョコ')" class="btn-press bg-stone-100 border-b-4 border-stone-300 rounded-xl aspect-square flex flex-col items-center justify-center shadow-sm h-full max-h-40">
+            <span class="text-4xl mb-1">🍫</span>
+            <span class="text-xs font-bold text-stone-800">100えん</span>
+        </button>
+    </div>
+
+    <!-- 4. 操作ボタン (おかいけい・けす) -->
+    <div class="w-11/12 flex gap-3 h-16 shrink-0 mb-2">
+        <button onclick="resetRegister()" class="w-1/3 btn-press bg-gray-200 border-b-4 border-gray-400 rounded-2xl flex items-center justify-center font-bold text-gray-600 text-lg shadow">
+            けす
+        </button>
+        <button onclick="openPaymentModal()" class="w-2/3 btn-press bg-blue-500 border-b-4 border-blue-700 rounded-2xl flex items-center justify-center font-bold text-white text-2xl shadow-lg">
+            おかいけい
+        </button>
+    </div>
+
+    <!-- お支払い選択モーダル -->
+    <div id="payment-modal" class="fixed inset-0 bg-black/60 z-40 hidden flex items-center justify-center backdrop-blur-sm">
+        <div class="bg-white rounded-3xl p-6 w-11/12 max-w-sm text-center shadow-2xl modal-pop relative">
+            <h2 class="text-xl font-bold text-gray-700 mb-4">おしはらい ほうほう</h2>
+            
+            <div class="grid grid-cols-1 gap-4">
+                <button onclick="openCashModal()" class="btn-press bg-green-100 border-b-4 border-green-300 p-4 rounded-xl flex items-center gap-4">
+                    <span class="text-4xl">💰</span>
+                    <div class="text-left">
+                        <div class="font-bold text-lg text-green-900">げんきん</div>
+                        <div class="text-xs text-green-700">おかね チャリーン</div>
+                    </div>
+                </button>
+
+                <button onclick="processPayment('card')" class="btn-press bg-blue-100 border-b-4 border-blue-300 p-4 rounded-xl flex items-center gap-4">
+                    <span class="text-4xl">💳</span>
+                    <div class="text-left">
+                        <div class="font-bold text-lg text-blue-900">カード</div>
+                        <div class="text-xs text-blue-700">ピロリッ</div>
+                    </div>
+                </button>
+
+                <button onclick="processPayment('phone')" class="btn-press bg-purple-100 border-b-4 border-purple-300 p-4 rounded-xl flex items-center gap-4">
+                    <span class="text-4xl">📱</span>
+                    <div class="text-left">
+                        <div class="font-bold text-lg text-purple-900">スマホ</div>
+                        <div class="text-xs text-purple-700">ペイ！</div>
+                    </div>
+                </button>
+            </div>
+            
+            <button onclick="closePaymentModal()" class="mt-4 text-gray-400 text-sm underline">もどる</button>
+        </div>
+    </div>
+
+    <!-- 現金お支払いモーダル（新機能） -->
+    <div id="cash-modal" class="fixed inset-0 bg-black/60 z-50 hidden flex flex-col items-center justify-center backdrop-blur-sm">
+        <div class="bg-white rounded-3xl p-4 w-11/12 max-w-sm text-center shadow-2xl modal-pop border-4 border-green-400 relative">
+            <h2 class="text-xl font-bold text-gray-700 mb-2">おかねを いれてね</h2>
+            
+            <!-- 金額表示 -->
+            <div class="bg-gray-100 rounded-xl p-3 mb-3 text-right">
+                <div class="flex justify-between text-gray-500 text-sm">
+                    <span>ごうけい</span>
+                    <span>¥<span id="cash-total-display">0</span></span>
+                </div>
+                <div class="flex justify-between text-blue-600 font-bold text-xl my-1 border-b border-gray-300 pb-1">
+                    <span>おあずかり</span>
+                    <span>¥<span id="cash-received-display">0</span></span>
+                </div>
+                <div class="flex justify-between text-red-500 font-bold text-2xl">
+                    <span id="change-label">おつり</span>
+                    <span>¥<span id="cash-change-display">0</span></span>
+                </div>
+                <div id="shortage-msg" class="text-red-600 font-bold text-sm hidden mt-1">たりないよ！</div>
+            </div>
+
+            <!-- お金ボタン -->
+            <div class="grid grid-cols-3 gap-2 mb-4">
+                <button onclick="addMoney(1000)" class="btn-press bg-blue-50 border-b-4 border-blue-200 rounded-lg p-2 font-bold text-blue-800 shadow-sm flex flex-col items-center">
+                    <span class="text-xs">💴</span>1000
+                </button>
+                <button onclick="addMoney(5000)" class="btn-press bg-purple-50 border-b-4 border-purple-200 rounded-lg p-2 font-bold text-purple-800 shadow-sm flex flex-col items-center">
+                    <span class="text-xs">💴</span>5000
+                </button>
+                <button onclick="addMoney(10000)" class="btn-press bg-amber-50 border-b-4 border-amber-200 rounded-lg p-2 font-bold text-amber-900 shadow-sm flex flex-col items-center">
+                    <span class="text-xs">💴</span>10000
+                </button>
+                
+                <button onclick="addMoney(10)" class="btn-press bg-amber-600 border-b-4 border-amber-800 rounded-full w-16 h-16 mx-auto flex items-center justify-center text-white font-bold shadow-md">10</button>
+                <button onclick="addMoney(50)" class="btn-press bg-gray-200 border-b-4 border-gray-400 rounded-full w-16 h-16 mx-auto flex items-center justify-center text-gray-700 font-bold shadow-md">50</button>
+                <button onclick="addMoney(100)" class="btn-press bg-gray-300 border-b-4 border-gray-500 rounded-full w-16 h-16 mx-auto flex items-center justify-center text-gray-800 font-bold shadow-md">100</button>
+                <button onclick="addMoney(500)" class="col-start-2 btn-press bg-yellow-200 border-b-4 border-yellow-500 rounded-full w-18 h-18 mx-auto flex items-center justify-center text-yellow-800 font-bold shadow-md ring-2 ring-yellow-100">500</button>
+            </div>
+
+            <!-- 操作 -->
+            <div class="flex gap-2">
+                <button onclick="resetMoney()" class="flex-1 bg-gray-300 text-gray-700 font-bold py-3 rounded-xl shadow-md btn-press">やりなおし</button>
+                <button onclick="confirmCashPayment()" id="cash-pay-btn" class="flex-2 w-2/3 bg-gray-400 text-white font-bold py-3 rounded-xl shadow-md cursor-not-allowed pointer-events-none transition-colors">はらう</button>
+            </div>
+            <button onclick="closeCashModal()" class="mt-4 text-gray-400 text-sm underline">やめる</button>
+        </div>
+    </div>
+
+
+    <!-- お会計完了（ありがとう）モーダル -->
+    <div id="checkout-modal" class="fixed inset-0 bg-black/60 z-50 hidden flex items-center justify-center backdrop-blur-sm" onclick="closeModal()">
+        <div class="bg-white rounded-3xl p-6 w-10/12 max-w-sm text-center shadow-2xl modal-pop border-4 border-yellow-400 relative overflow-hidden">
+            <div class="absolute top-0 left-0 w-full h-4 bg-yellow-400"></div>
+            
+            <div class="text-5xl mb-2">✨😊✨</div>
+            <h2 class="text-xl font-bold text-gray-700 mb-2">ありがとうございました！</h2>
+            
+            <div class="my-4 py-3 bg-yellow-50 rounded-xl border-2 border-dashed border-yellow-300">
+                <p class="text-gray-500 text-xs mb-1">ごうけい</p>
+                <p class="text-4xl font-bold text-blue-600 font-mono">¥<span id="modal-total">0</span></p>
+                
+                <!-- おつり表示エリア (現金時のみ表示) -->
+                <div id="modal-change-area" class="hidden mt-2 pt-2 border-t border-yellow-200">
+                    <p class="text-gray-500 text-xs mb-1">おつり</p>
+                    <p class="text-3xl font-bold text-red-500 font-mono">¥<span id="modal-change">0</span></p>
+                </div>
+            </div>
+            
+            <button class="w-full bg-blue-500 text-white font-bold py-3 rounded-xl text-lg shadow-md btn-press">
+                つぎの おきゃくさま
+            </button>
+        </div>
+    </div>
+
+    <script>
+        // データ管理
+        let total = 0;
+        let count = 0;
+        let items = [];
+        let bgmInterval = null;
+        let isBgmPlaying = false;
+        
+        // 現金管理
+        let receivedMoney = 0;
+
+        // 商品リスト（スキャナー用）
+        const products = [
+            { emoji: '🍎', price: 100, name: 'りんご' },
+            { emoji: '🍌', price: 100, name: 'バナナ' },
+            { emoji: '🥦', price: 50, name: 'ブロッコリー' },
+            { emoji: '🍟', price: 150, name: 'ポテト' },
+            { emoji: '🍬', price: 30, name: 'アメちゃん' },
+            { emoji: '🍣', price: 100, name: 'おすし' },
+            { emoji: '🍩', price: 150, name: 'ドーナツ' },
+            { emoji: '🍦', price: 200, name: 'アイス' },
+            { emoji: '🍙', price: 100, name: 'おにぎり' },
+            { emoji: '🍕', price: 500, name: 'ピザ' },
+            { emoji: '🍰', price: 300, name: 'ケーキ' },
+            { emoji: '🍔', price: 400, name: 'ハンバーガー' },
+            { emoji: '🥤', price: 150, name: 'ジュース' },
+            { emoji: '🛍️', price: 5, name: 'レジぶくろ' },
+            { emoji: '🍇', price: 200, name: 'ぶどう' },
+            { emoji: '🍓', price: 300, name: 'いちご' },
+            { emoji: '🍮', price: 120, name: 'プリン' },
+            { emoji: '🌭', price: 250, name: 'ホットドッグ' },
+            { emoji: '🥕', price: 50, name: 'にんじん' },
+            { emoji: '🍫', price: 100, name: 'チョコ' }
+        ];
+
+        // 音声合成の準備
+        let audioCtx;
+        const synth = window.speechSynthesis;
+
+        function initAudio() {
+            if (!audioCtx) {
+                audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            }
+            if (audioCtx.state === 'suspended') {
+                audioCtx.resume();
+            }
+        }
+
+        // BGM機能
+        function toggleBGM() {
+            initAudio();
+            const btn = document.getElementById('bgm-btn');
+            
+            if (isBgmPlaying) {
+                stopBGM();
+                btn.style.backgroundColor = "rgba(255,255,255,0.8)";
+            } else {
+                startBGM();
+                btn.style.backgroundColor = "#86efac";
+            }
+        }
+
+        function startBGM() {
+            if (isBgmPlaying) return;
+            isBgmPlaying = true;
+            let noteIndex = 0;
+            const notes = [
+                { f: 784, d: 0.15 }, { f: 659, d: 0.15 }, { f: 880, d: 0.15 }, 
+                { f: 784, d: 0.15 }, { f: 659, d: 0.15 }, { f: 523, d: 0.3 }
+            ];
+
+            bgmInterval = setInterval(() => {
+                if (!audioCtx) return;
+                const note = notes[noteIndex];
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.type = 'sine';
+                osc.frequency.value = note.f;
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                const now = audioCtx.currentTime;
+                gain.gain.setValueAtTime(0.05, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + note.d);
+                osc.start(now);
+                osc.stop(now + note.d);
+                noteIndex = (noteIndex + 1) % notes.length;
+            }, 300);
+        }
+
+        function stopBGM() {
+            isBgmPlaying = false;
+            clearInterval(bgmInterval);
+        }
+
+        function speak(text) {
+            synth.cancel(); 
+            const utter = new SpeechSynthesisUtterance(text);
+            utter.lang = 'ja-JP';
+            utter.rate = 1.2; 
+            utter.pitch = 1.2; 
+            synth.speak(utter);
+        }
+
+        function playSound(type) {
+            initAudio(); 
+            if (!audioCtx) return;
+
+            const osc = audioCtx.createOscillator();
+            const gainNode = audioCtx.createGain();
+
+            osc.connect(gainNode);
+            gainNode.connect(audioCtx.destination);
+            const now = audioCtx.currentTime;
+
+            if (type === 'beep') {
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(1500, now);
+                osc.frequency.exponentialRampToValueAtTime(1000, now + 0.05);
+                gainNode.gain.setValueAtTime(0.3, now);
+                gainNode.gain.exponentialRampToValueAtTime(0.01, now + 0.1);
+                osc.start(now);
+                osc.stop(now + 0.1);
+            } else if (type === 'scan') {
+                osc.type = 'square';
+                osc.frequency.setValueAtTime(2000, now);
+                gainNode.gain.setValueAtTime(0.1, now);
+                gainNode.gain.setValueAtTime(0, now + 0.05);
+                osc.frequency.setValueAtTime(2000, now + 0.08);
+                gainNode.gain.setValueAtTime(0.1, now + 0.08);
+                gainNode.gain.setValueAtTime(0, now + 0.13);
+                osc.start(now);
+                osc.stop(now + 0.2);
+            } else if (type === 'point') {
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(1200, now);
+                gainNode.gain.setValueAtTime(0.2, now);
+                gainNode.gain.setValueAtTime(0, now + 0.08);
+                const osc2 = audioCtx.createOscillator();
+                const gain2 = audioCtx.createGain();
+                osc2.connect(gain2);
+                gain2.connect(audioCtx.destination);
+                osc2.type = 'sine';
+                osc2.frequency.setValueAtTime(1800, now + 0.1);
+                gain2.gain.setValueAtTime(0.2, now + 0.1);
+                gain2.gain.exponentialRampToValueAtTime(0.01, now + 0.3);
+                osc2.start(now + 0.1);
+                osc2.stop(now + 0.4);
+                osc.start(now);
+                osc.stop(now + 0.1);
+            } else if (type === 'pay_cash') {
+                // お金を入れる音（チャリン）
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(2000, now);
+                gainNode.gain.setValueAtTime(0.2, now);
+                gainNode.gain.exponentialRampToValueAtTime(0.01, now + 0.1);
+                osc.start(now);
+                osc.stop(now + 0.1);
+            } else if (type === 'pay_bill') {
+                // お札（カサッ）
+                const bufferSize = audioCtx.sampleRate * 0.1;
+                const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+                const data = buffer.getChannelData(0);
+                for (let i = 0; i < bufferSize; i++) {
+                    data[i] = Math.random() * 2 - 1;
+                }
+                const noise = audioCtx.createBufferSource();
+                noise.buffer = buffer;
+                const noiseFilter = audioCtx.createBiquadFilter();
+                noiseFilter.type = 'lowpass';
+                noiseFilter.frequency.value = 800;
+                noise.connect(noiseFilter);
+                noiseFilter.connect(gainNode);
+                gainNode.gain.setValueAtTime(0.5, now);
+                gainNode.gain.exponentialRampToValueAtTime(0.01, now + 0.1);
+                noise.start(now);
+            } else if (type === 'register_open') {
+                // ジャラ〜ン（会計完了）
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(1200, now);
+                gainNode.gain.setValueAtTime(0.3, now);
+                gainNode.gain.exponentialRampToValueAtTime(0.01, now + 0.5);
+                osc.start(now);
+                osc.stop(now + 0.5);
+                const osc2 = audioCtx.createOscillator();
+                const gain2 = audioCtx.createGain();
+                osc2.connect(gain2);
+                gain2.connect(audioCtx.destination);
+                osc2.type = 'sine';
+                osc2.frequency.setValueAtTime(2000, now + 0.1);
+                gain2.gain.setValueAtTime(0.2, now + 0.1);
+                gain2.gain.exponentialRampToValueAtTime(0.01, now + 0.6);
+                osc2.start(now + 0.1);
+                osc2.stop(now + 0.6);
+            } else if (type === 'pay_card') {
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(1500, now);
+                gainNode.gain.setValueAtTime(0.2, now);
+                gainNode.gain.setValueAtTime(0, now + 0.08);
+                const osc2 = audioCtx.createOscillator();
+                const gain2 = audioCtx.createGain();
+                osc2.connect(gain2);
+                gain2.connect(audioCtx.destination);
+                osc2.type = 'sine';
+                osc2.frequency.setValueAtTime(2000, now + 0.1); 
+                gain2.gain.setValueAtTime(0.2, now + 0.1);
+                gain2.gain.setValueAtTime(0, now + 0.2);
+                osc2.start(now + 0.1);
+                osc2.stop(now + 0.2);
+                osc.start(now);
+                osc.stop(now + 0.1);
+            } else if (type === 'pay_phone') {
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(800, now);
+                osc.frequency.linearRampToValueAtTime(1200, now + 0.1);
+                gainNode.gain.setValueAtTime(0.3, now);
+                gainNode.gain.exponentialRampToValueAtTime(0.01, now + 0.3);
+                osc.start(now);
+                osc.stop(now + 0.3);
+            } else if (type === 'chime') {
+                const tones = [660, 523, 587, 392]; 
+                const times = [0, 0.4, 0.8, 1.2];
+                tones.forEach((freq, i) => {
+                    const o = audioCtx.createOscillator();
+                    const g = audioCtx.createGain();
+                    o.connect(g);
+                    g.connect(audioCtx.destination);
+                    o.type = 'sine';
+                    o.frequency.setValueAtTime(freq, now + times[i]);
+                    g.gain.setValueAtTime(0.2, now + times[i]);
+                    g.gain.exponentialRampToValueAtTime(0.01, now + times[i] + 0.6);
+                    o.start(now + times[i]);
+                    o.stop(now + times[i] + 0.6);
+                });
+            } else if (type === 'cancel') {
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(150, now);
+                osc.frequency.linearRampToValueAtTime(100, now + 0.2);
+                gainNode.gain.setValueAtTime(0.3, now);
+                gainNode.gain.linearRampToValueAtTime(0.01, now + 0.2);
+                osc.start(now);
+                osc.stop(now + 0.2);
+            } else if (type === 'clear') {
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(300, now);
+                osc.frequency.linearRampToValueAtTime(100, now + 0.1);
+                gainNode.gain.setValueAtTime(0.3, now);
+                gainNode.gain.linearRampToValueAtTime(0.01, now + 0.1);
+                osc.start(now);
+                osc.stop(now + 0.1);
+            }
+        }
+
+        // 商品追加
+        function addItem(emoji, price, name) {
+            playSound('beep');
+            speak(name); 
+            total += price;
+            count += 1;
+            const id = Date.now() + Math.random();
+            items.push({ id, emoji, price, name });
+            updateDisplay();
+            addHistory(id, emoji, price, name);
+            showPopEmoji(emoji);
+        }
+
+        function removeItem(id, price, name) {
+            playSound('cancel');
+            speak("とりけし");
+            items = items.filter(item => item.id !== id);
+            total -= price;
+            count -= 1;
+            updateDisplay();
+            const row = document.getElementById('row-' + id);
+            if (row) row.remove();
+            if (items.length === 0) {
+                document.getElementById('history-list').innerHTML = '<div class="text-center text-gray-400 mt-4 text-xs">いらっしゃいませ！<br>ボタンをおしてね</div>';
+            }
+        }
+
+        function addPoint() {
+            playSound('point');
+            speak("ポイント、つきました");
+            const el = document.getElementById('point-popup');
+            el.classList.remove('point-anim');
+            void el.offsetWidth;
+            el.classList.add('point-anim');
+        }
+
+        function callStaff() {
+            playSound('chime');
+            setTimeout(() => {
+                speak("店員さん、おねがいします");
+            }, 1500);
+        }
+
+        function scanRandomItem() {
+            playSound('scan');
+            const body = document.getElementById('main-body');
+            body.classList.remove('scan-flash');
+            void body.offsetWidth; 
+            body.classList.add('scan-flash');
+            const randomProduct = products[Math.floor(Math.random() * products.length)];
+            setTimeout(() => {
+                addItem(randomProduct.emoji, randomProduct.price, randomProduct.name);
+            }, 200);
+        }
+
+        function updateDisplay() {
+            document.getElementById('total-display').innerText = total.toLocaleString(); 
+            document.getElementById('item-count-display').innerText = count + ' こ';
+        }
+
+        function addHistory(id, emoji, price, name) {
+            const list = document.getElementById('history-list');
+            if (items.length === 1) list.innerHTML = '';
+            const itemDiv = document.createElement('div');
+            itemDiv.id = 'row-' + id;
+            itemDiv.onclick = () => removeItem(id, price, name); 
+            itemDiv.className = "flex justify-between items-center bg-gray-50 p-2 rounded border-b border-gray-100 animate-[pop_0.2s_ease-out] cursor-pointer hover:bg-red-50 transition-colors";
+            itemDiv.innerHTML = `
+                <div class="flex items-center gap-2 pointer-events-none">
+                    <span class="text-xl">${emoji}</span>
+                    <span class="text-xs text-gray-700">${name}</span>
+                </div>
+                <div class="flex items-center gap-2 pointer-events-none">
+                    <span class="text-sm">¥${price}</span>
+                    <span class="text-[10px] text-gray-400">✖︎</span>
+                </div>
+            `;
+            list.appendChild(itemDiv);
+            const container = list.parentElement;
+            container.scrollTop = container.scrollHeight;
+        }
+
+        function showPopEmoji(emoji) {
+            const el = document.getElementById('last-item');
+            el.innerText = emoji;
+            el.style.opacity = '1';
+            el.style.transform = 'translate(-50%, -20px) scale(1.5)';
+            setTimeout(() => {
+                el.style.opacity = '0';
+                el.style.transform = 'translate(-50%, 0) scale(1)';
+            }, 500);
+        }
+
+        function clearData() {
+            total = 0;
+            count = 0;
+            items = [];
+            updateDisplay();
+            document.getElementById('history-list').innerHTML = '<div class="text-center text-gray-400 mt-4 text-xs">いらっしゃいませ！<br>ボタンをおしてね</div>';
+        }
+
+        function resetRegister() {
+            if (total > 0) playSound('clear');
+            clearData();
+            document.getElementById('payment-modal').classList.add('hidden');
+            document.getElementById('checkout-modal').classList.add('hidden');
+            document.getElementById('cash-modal').classList.add('hidden');
+        }
+
+        function openPaymentModal() {
+            if (count === 0) return;
+            document.getElementById('modal-total').innerText = total.toLocaleString();
+            // おつり表示をリセット
+            document.getElementById('modal-change-area').classList.add('hidden');
+            document.getElementById('payment-modal').classList.remove('hidden');
+            if (isBgmPlaying) toggleBGM();
+        }
+        
+        function closePaymentModal() {
+            document.getElementById('payment-modal').classList.add('hidden');
+        }
+
+        // --- 現金関連 ---
+
+        function openCashModal() {
+            closePaymentModal();
+            receivedMoney = 0;
+            updateCashDisplay();
+            document.getElementById('cash-total-display').innerText = total.toLocaleString();
+            document.getElementById('cash-modal').classList.remove('hidden');
+        }
+
+        function closeCashModal() {
+            document.getElementById('cash-modal').classList.add('hidden');
+        }
+
+        function addMoney(amount) {
+            receivedMoney += amount;
+            if (amount >= 1000) {
+                playSound('pay_bill');
+            } else {
+                playSound('pay_cash');
+            }
+            updateCashDisplay();
+        }
+
+        function resetMoney() {
+            receivedMoney = 0;
+            playSound('clear');
+            updateCashDisplay();
+        }
+
+        function updateCashDisplay() {
+            document.getElementById('cash-received-display').innerText = receivedMoney.toLocaleString();
+            const change = receivedMoney - total;
+            const payBtn = document.getElementById('cash-pay-btn');
+            const shortageMsg = document.getElementById('shortage-msg');
+            const changeLabel = document.getElementById('change-label');
+
+            if (change >= 0) {
+                // 足りている
+                document.getElementById('cash-change-display').innerText = change.toLocaleString();
+                payBtn.classList.remove('bg-gray-400', 'cursor-not-allowed', 'pointer-events-none');
+                payBtn.classList.add('bg-green-500', 'hover:bg-green-600');
+                shortageMsg.classList.add('hidden');
+                changeLabel.innerText = "おつり";
+                changeLabel.classList.remove('text-red-500');
+                changeLabel.classList.add('text-gray-600');
+            } else {
+                // 足りない
+                document.getElementById('cash-change-display').innerText = Math.abs(change).toLocaleString();
+                payBtn.classList.add('bg-gray-400', 'cursor-not-allowed', 'pointer-events-none');
+                payBtn.classList.remove('bg-green-500', 'hover:bg-green-600');
+                shortageMsg.classList.remove('hidden');
+                changeLabel.innerText = "たりない";
+                changeLabel.classList.remove('text-gray-600');
+                changeLabel.classList.add('text-red-500');
+            }
+        }
+
+        function confirmCashPayment() {
+            closeCashModal();
+            playSound('register_open');
+            const change = receivedMoney - total;
+            
+            // おつり表示設定
+            document.getElementById('modal-change').innerText = change.toLocaleString();
+            document.getElementById('modal-change-area').classList.remove('hidden');
+
+            setTimeout(() => {
+                speak("ありがとうございました"); 
+                document.getElementById('checkout-modal').classList.remove('hidden');
+            }, 500);
+        }
+
+        // --- その他の支払い ---
+
+        function processPayment(type) {
+            closePaymentModal();
+            if (type === 'card') {
+                playSound('pay_card');
+            } else if (type === 'phone') {
+                playSound('pay_phone');
+                speak("ペイ！");
+            }
+            
+            // 現金以外はおつりなし
+            document.getElementById('modal-change-area').classList.add('hidden');
+
+            setTimeout(() => {
+                speak("ありがとうございました"); 
+                document.getElementById('checkout-modal').classList.remove('hidden');
+            }, 1000);
+        }
+
+        function closeModal() {
+            const modal = document.getElementById('checkout-modal');
+            if (!modal.classList.contains('hidden')) {
+                clearData();
+                modal.classList.add('hidden');
+            }
+        }
+    </script>
+</body>
+</html>
