@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>こはるのおみせやさんレジ v7</title>
+    <title>こはるのおみせやさんレジ v7.1</title>
     <!-- Tailwind CSS (デザイン用) -->
     <script src="https://cdn.tailwindcss.com"></script>
     <style>
@@ -67,7 +67,8 @@
         }
     </style>
 </head>
-<body id="main-body" class="h-screen w-screen flex flex-col items-center justify-between py-2 select-none overflow-hidden relative">
+<!-- 変更点: h-screen を h-[100dvh] に変更して、スマホのバー対策 -->
+<body id="main-body" class="h-[100dvh] w-screen flex flex-col items-center justify-between py-2 select-none overflow-hidden relative">
 
     <!-- BGMボタン (右上) -->
     <button onclick="toggleBGM()" id="bgm-btn" class="absolute top-2 right-2 z-10 bg-white/80 p-2 rounded-full shadow-md text-xl border-2 border-gray-200">
@@ -75,7 +76,7 @@
     </button>
 
     <!-- 1. 合計金額表示エリア (レジの画面) -->
-    <div class="w-11/12 bg-gray-800 rounded-2xl p-3 shadow-lg border-4 border-gray-600 relative shrink-0 mt-8">
+    <div class="w-11/12 bg-gray-800 rounded-2xl p-3 shadow-lg border-4 border-gray-600 relative shrink-0 mt-4">
         <div class="flex justify-between text-green-400 font-mono text-lg mb-1">
             <span>TOTAL</span>
             <span id="item-count-display">0 こ</span>
@@ -94,10 +95,10 @@
     </div>
 
     <!-- 2. 商品履歴 (タップで削除可能に) -->
-    <div class="w-11/12 h-20 my-2 bg-white receipt-bg rounded-lg shadow-inner border border-gray-200 overflow-y-auto p-2 relative shrink-0">
+    <div class="w-11/12 h-16 my-2 bg-white receipt-bg rounded-lg shadow-inner border border-gray-200 overflow-y-auto p-2 relative shrink-0">
         <div id="history-list" class="flex flex-col-reverse w-full text-base text-gray-600 font-bold space-y-1 space-y-reverse">
             <!-- ここに履歴が追加される -->
-            <div class="text-center text-gray-400 mt-4 text-xs">いらっしゃいませ！<br>ボタンをおしてね</div>
+            <div class="text-center text-gray-400 mt-2 text-xs">いらっしゃいませ！<br>ボタンをおしてね</div>
         </div>
     </div>
 
@@ -222,7 +223,8 @@
     </div>
 
     <!-- 4. 操作ボタン (おかいけい・けす) -->
-    <div class="w-11/12 flex gap-3 h-16 shrink-0 mb-2">
+    <!-- 変更点: mb-2 から mb-6 にして、底上げ -->
+    <div class="w-11/12 flex gap-3 h-16 shrink-0 mb-6 pb-safe">
         <button onclick="resetRegister()" class="w-1/3 btn-press bg-gray-200 border-b-4 border-gray-400 rounded-2xl flex items-center justify-center font-bold text-gray-600 text-lg shadow">
             けす
         </button>
@@ -266,7 +268,7 @@
         </div>
     </div>
 
-    <!-- 現金お支払いモーダル（新機能） -->
+    <!-- 現金お支払いモーダル -->
     <div id="cash-modal" class="fixed inset-0 bg-black/60 z-50 hidden flex flex-col items-center justify-center backdrop-blur-sm">
         <div class="bg-white rounded-3xl p-4 w-11/12 max-w-sm text-center shadow-2xl modal-pop border-4 border-green-400 relative">
             <h2 class="text-xl font-bold text-gray-700 mb-2">おかねを いれてね</h2>
